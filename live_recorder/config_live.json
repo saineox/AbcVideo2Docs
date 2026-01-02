@@ -1,0 +1,78 @@
+{
+    "modes": {
+        "live_recording": {
+            "screen_capture": {
+                "fps": 10,
+                "quality": "medium",
+                "monitor_index": 1,
+                "capture_mode": "fullscreen"
+            },
+            "audio_capture": {
+                "system_audio": true,
+                "microphone": true,
+                "sample_rate": 44100,
+                "channels": 2
+            },
+            "screenshot_interval_seconds": 30,
+            "screenshot_mode": "smart",
+            "smart_threshold": 8,
+            "interval_seconds": 30,
+            "recording_path": "live_recorder/recordings"
+        },
+        "mp4_upload": {
+            "allowed_formats": [
+                ".mp4",
+                ".avi",
+                ".mov",
+                ".mkv",
+                ".ts",
+                ".webm",
+                ".flv"
+            ],
+            "max_file_size_mb": 2000
+        }
+    },
+    "processing": {
+        "whisper_model": "base",
+        "language": "en",
+        "device": "cpu",
+        "transcription_engine": "whisper",
+        "google_api_key": "",
+        "output_format": "docx"
+    },
+    "live_transcription": {
+        "enabled": true,
+        "mode": "buffered",
+        "chunk_duration_seconds": 10,
+        "buffer_delay_seconds": 30,
+        "model": "base",
+        "auto_save_interval": 30,
+        "live_preview_enabled": false
+    },
+    "ui": {
+        "theme": "modern_dark",
+        "auto_refresh_interval": 1
+    },
+    "file_transfer": {
+        "scp": {
+            "enabled": false,
+            "host": "",
+            "port": 22,
+            "username": "",
+            "remote_path": ""
+        },
+        "http": {
+            "enabled": false,
+            "url": "",
+            "port": 8080,
+            "auth_token": ""
+        },
+        "ftp": {
+            "enabled": false,
+            "host": "",
+            "port": 21,
+            "username": "",
+            "remote_path": ""
+        }
+    }
+}

@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.env
+
+# Downloaded Offline Packages (Large)
+offline_packages/
+offline_ocr_models/
+offline_whisper_models/
+
+# Video Files
+inputs/**/*.mp4
+inputs/**/*.avi
+inputs/**/*.mov
+inputs/**/*.mkv
+inputs/**/*.ts
+
+# Recordings (Live Recorder)
+live_recorder/recordings/**/*.mp4
+live_recorder/recordings/**/*.wav
+
+# Outputs
+outputs/
+
+# Temporary Files
+*.wav
+temp/
+
+# Logs
+logs/*.log
+
+# System Files
+.DS_Store
+Thumbs.db
