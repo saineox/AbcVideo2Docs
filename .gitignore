@@ -1,35 +1,41 @@
-# Python
+# Live Recorder - Deployment Package
+# For uploading to GitHub
+
+# Ignore virtual environment
+venv/
+.venv/
+env/
+
+# Python cache
 __pycache__/
 *.py[cod]
-venv/
-.env
-
-# Downloaded Offline Packages (Large)
-offline_packages/
-offline_ocr_models/
-offline_whisper_models/
-
-# Video Files
-inputs/**/*.mp4
-inputs/**/*.avi
-inputs/**/*.mov
-inputs/**/*.mkv
-inputs/**/*.ts
-
-# Recordings (Live Recorder)
-live_recorder/recordings/**/*.mp4
-live_recorder/recordings/**/*.wav
-
-# Outputs
-outputs/
-
-# Temporary Files
-*.wav
-temp/
+*$py.class
+*.so
 
 # Logs
 logs/*.log
+*.log
 
-# System Files
+# Recordings (user data)
+live_recorder/recordings/*.mp4
+live_recorder/recordings/*.wav
+live_recorder/recordings/*.webm
+live_recorder/recordings/screenshots_*/
+
+# Session cookies
+live_recorder/.session_cookie
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
 .DS_Store
 Thumbs.db
+
+# Distribution
+dist/
+build/
+*.egg-info/

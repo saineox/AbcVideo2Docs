@@ -48,11 +48,46 @@ class WhisperTranscriber:
         
         if WHISPER_AVAILABLE:
             try:
-                logger.info(f"Loading Whisper model '{model_size}'... (first run downloads ~150MB)")
-                self.model = WhisperModel(model_size, device=device, compute_type=compute_type)
-                logger.info("Whisper model loaded successfully.")
+                # Use local models directory (portable)
+                from pathlib import Path
+                project_root = Path(__file__).parent.parent
+                models_dir = project_root / "models"
+                
+                # Check 1: Simpified path (e.g., models/base) - used by our Model Manager
+                simple_path = models_dir / model_size
+                
+                # Check 2: HuggingFace style path (e.g., models/Systran--faster-whisper-base) - used by faster-whisper auto-download
+                hf_path = models_dir / f"Systran--faster-whisper-{model_size}"
+                
+                # Check 3: Global Hugging Face Cache (existing user setup)
+                global_cache = Path.home() / ".cache" / "huggingface" / "hub"
+                global_path = global_cache / f"models--Systran--faster-whisper-{model_size}"
+
+                if simple_path.exists() and any(simple_path.iterdir()):
+                    logger.info(f"Loading local Whisper model from {simple_path}")
+                    self.model = WhisperModel(str(simple_path), device=device, compute_type=compute_type)
+                elif hf_path.exists() and any(hf_path.iterdir()):
+                     logger.info(f"Loading local Whisper model from {hf_path}")
+                     self.model = WhisperModel(str(hf_path), device=device, compute_type=compute_type)
+                elif global_path.exists() and any(global_path.iterdir()):
+                     # Found in global cache
+                     logger.info(f"Loading Whisper model '{model_size}' from Global Cache: {global_path}")
+                     self.model = WhisperModel(model_size, device=device, compute_type=compute_type)
+                else:
+                    logger.info(f"Model '{model_size}' not found locally. Attempting load/download with download_root={models_dir}")
+                    # This is the most robust fallback - let faster-whisper handle it, pointing to our models dir
+                    try:
+                        self.model = WhisperModel(model_size, device=device, compute_type=compute_type, download_root=str(models_dir))
+                        logger.info(f"Successfully loaded/downloaded '{model_size}' to {models_dir}")
+                    except Exception as e:
+                        logger.warning(f"Failed to load with custom root, trying default cache: {e}")
+                        self.model = WhisperModel(model_size, device=device, compute_type=compute_type)
+                
+                logger.info(f"Whisper model '{model_size}' loaded successfully.")
             except Exception as e:
-                logger.error(f"Failed to load Whisper model: {e}")
+                logger.error(f"CRITICAL: Failed to load Whisper model '{model_size}': {e}")
+                import traceback
+                logger.error(traceback.format_exc())
         
         # Initialize speaker diarization if enabled
         if enable_diarization:
@@ -117,9 +152,9 @@ class WhisperTranscriber:
                     "language": detected_lang
                 })
             
-            logger.info(f"Whisper produced {len(results)} text segments")
-            
             # Merge speaker labels if diarization was used
+            logger.info(f"Whisper produced {len(results)} text segments")
+
             if speaker_segments and self.diarizer:
                 results = self.diarizer.merge_with_transcription(speaker_segments, results)
             

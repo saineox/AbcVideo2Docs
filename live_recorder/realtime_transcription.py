@@ -21,18 +21,20 @@ class RealtimeTranscriber:
     - hybrid: Hybrid mode (low CPU, transcribe at end)
     """
     
-    def __init__(self, mode="buffered", model="base", chunk_duration=10, buffer_delay=30):
+    def __init__(self, mode="buffered", model="base", language="en", chunk_duration=10, buffer_delay=30):
         """
         Initialize transcriber
         
         Args:
             mode: 'full', 'buffered', or 'hybrid'
             model: Whisper model size
+            language: Language code (e.g. 'en', 'hi', 'mr')
             chunk_duration: Audio chunk size in seconds
             buffer_delay: Delay for buffered mode (seconds)
         """
         self.mode = mode
         self.model_size = model
+        self.language = language
         self.chunk_duration = chunk_duration
         self.buffer_delay = buffer_delay
         
@@ -52,25 +54,77 @@ class RealtimeTranscriber:
         self.running = False
         self.transcription_thread = None
         
-        self.logger.info(f"Realtime transcriber initialized: mode={mode}, model={model}")
+        self.logger.info(f"Realtime transcriber initialized: mode={mode}, model={model}, lang={language}")
+
+
     
+        except Exception as e:
+            self.logger.error(f"Failed to load Whisper model: {e}")
+            return False
+
     def load_model(self):
-        """Load Whisper model"""
+        """Load Whisper model with robust path checking"""
         try:
             from faster_whisper import WhisperModel
+            from pathlib import Path
             
             self.logger.info(f"Loading Whisper model: {self.model_size}")
-            self.model = WhisperModel(
-                self.model_size,
-                device="cpu",
-                compute_type="int8"
-            )
+            
+            project_root = Path(__file__).parent.parent
+            models_dir = project_root / "models"
+            
+            # 1. Check Simplified Path (models/base)
+            simple_path = models_dir / self.model_size
+            
+            # 2. Check HuggingFace Style Path (models/models--Systran--faster-whisper-base/snapshots/...)
+            hf_path = models_dir / f"models--Systran--faster-whisper-{self.model_size}"
+            if hf_path.exists():
+                # Check for snapshots
+                snapshots = list((hf_path / "snapshots").glob("*"))
+                if snapshots:
+                    hf_path = snapshots[0]
+            
+            # 3. Check Global Cache
+            global_path = Path.home() / ".cache" / "huggingface" / "hub" / f"models--Systran--faster-whisper-{self.model_size}"
+            if global_path.exists():
+                snapshots = list((global_path / "snapshots").glob("*"))
+                if snapshots:
+                    global_path = snapshots[0]
+
+            device = "cpu"
+            compute_type = "int8" # consistent with cpu
+
+            if simple_path.exists() and any(simple_path.iterdir()):
+                self.logger.info(f"Loading local Whisper model from {simple_path}")
+                self.model = WhisperModel(str(simple_path), device=device, compute_type=compute_type)
+            elif hf_path.exists() and any(hf_path.iterdir()):
+                 self.logger.info(f"Loading local Whisper model from {hf_path}")
+                 self.model = WhisperModel(str(hf_path), device=device, compute_type=compute_type)
+            elif global_path.exists() and any(global_path.iterdir()):
+                 self.logger.info(f"Loading Whisper model '{self.model_size}' from Global Cache: {global_path}")
+                 self.model = WhisperModel(self.model_size, device=device, compute_type=compute_type)
+            else:
+                self.logger.info(f"Model '{self.model_size}' not found locally. Attempting load/download with download_root={models_dir}")
+                try:
+                    self.model = WhisperModel(
+                        self.model_size,
+                        device=device,
+                        compute_type=compute_type,
+                        download_root=str(models_dir)
+                    )
+                    self.logger.info(f"Successfully loaded/downloaded '{self.model_size}' to {models_dir}")
+                except Exception as e:
+                     self.logger.warning(f"Failed to load with custom root, trying default cache: {e}")
+                     self.model = WhisperModel(self.model_size, device=device, compute_type=compute_type)
+            
             self.model_loaded = True
             self.logger.info("✅ Whisper model loaded successfully")
             return True
             
         except Exception as e:
-            self.logger.error(f"Failed to load Whisper model: {e}")
+            self.logger.error(f"CRITICAL: Failed to load Whisper model '{self.model_size}': {e}")
+            import traceback
+            self.logger.error(traceback.format_exc())
             return False
     
     def start(self):
@@ -285,7 +339,7 @@ class RealtimeTranscriber:
             segments, info = self.model.transcribe(
                 audio_data,
                 beam_size=5,
-                language="en"
+                language=self.language if self.language != "auto" else None
             )
             
             # Combine segments

@@ -17,7 +17,10 @@
             "screenshot_mode": "smart",
             "smart_threshold": 8,
             "interval_seconds": 30,
-            "recording_path": "live_recorder/recordings"
+            "recording_path": "live_recorder/recordings",
+            "transcription": {
+                "engine": "google"
+            }
         },
         "mp4_upload": {
             "allowed_formats": [
@@ -30,24 +33,38 @@
                 ".flv"
             ],
             "max_file_size_mb": 2000
+        },
+        "offline_processing": {
+            "transcription": {
+                "engine": "whisper",
+                "enabled": true
+            },
+            "ocr": {
+                "enabled": true
+            },
+            "smart_screenshots": {
+                "enabled": true
+            }
         }
     },
     "processing": {
-        "whisper_model": "base",
+        "whisper_model": "medium",
         "language": "en",
         "device": "cpu",
         "transcription_engine": "whisper",
         "google_api_key": "",
-        "output_format": "docx"
+        "output_format": "docx",
+        "include_screenshots": true
     },
     "live_transcription": {
         "enabled": true,
         "mode": "buffered",
         "chunk_duration_seconds": 10,
         "buffer_delay_seconds": 30,
-        "model": "base",
+        "model": "medium",
         "auto_save_interval": 30,
-        "live_preview_enabled": false
+        "live_preview_enabled": false,
+        "language": "auto"
     },
     "ui": {
         "theme": "modern_dark",
@@ -74,5 +91,24 @@
             "username": "",
             "remote_path": ""
         }
+    },
+    "ocr_enabled": true,
+    "ocr_languages": [
+        "en"
+    ],
+    "hardware_acceleration": "cpu",
+    "ui_state": {
+        "selected_tab": "\u2699\ufe0f Offline Settings",
+        "proc_output_format": "DOCX (Word)",
+        "proc_whisper_model": "small",
+        "proc_screenshot_mode": "\ud83e\udde0 Smart Only (Change Detection)",
+        "proc_ocr_enabled": false,
+        "proc_ocr_langs": [],
+        "proc_include_screenshots": true,
+        "proc_gpu_mode": "qsv",
+        "proc_engine": "Whisper (Offline)"
+    },
+    "transcription": {
+        "engine": "google"
     }
 }

@@ -50,7 +50,19 @@ class TranscriptionService:
             device = self.config.get("device", "cpu")
             
             self.logger.info(f"Loading Whisper model: {model_size}")
-            model = WhisperModel(model_size, device=device, compute_type="int8")
+            
+            # Use local models directory
+            from pathlib import Path
+            project_root = Path(__file__).parent.parent
+            models_dir = project_root / "models"
+            local_model_path = models_dir / model_size
+            
+            if local_model_path.exists():
+                self.logger.info(f"Found local model at: {local_model_path}")
+                model = WhisperModel(str(local_model_path), device=device, compute_type="int8")
+            else:
+                self.logger.info(f"Model not found locally. Downloading to: {models_dir}")
+                model = WhisperModel(model_size, device=device, compute_type="int8", download_root=str(models_dir))
             
             self.logger.info(f"Transcribing with Whisper: {audio_file}")
             segments, info = model.transcribe(

@@ -1,146 +1,102 @@
 {
     "_comment": "=== VIDEO DOCUMENTATION PROJECT SETTINGS ===",
-    "_section_1": "=== DIRECTORY PATHS ===",
+    
+    "_section_1": "=== INPUT/OUTPUT DIRECTORIES ===",
     "input_directory": "inputs",
     "output_directory": "outputs",
-    "ignore_folders": [
-        "ignore",
-        "completed",
-        "done"
-    ],
-    "_comment_ignore_folders": "Folder names to skip when processing (e.g., move finished videos to 'inputs/ignore' folder)",
-    "create_folder_shortcuts": true,
-    "_comment_shortcuts": "Create shortcuts between input/output folders for quick navigation",
     "log_file": "logs/app.log",
-    "_section_2": "=== VIDEO PROCESSING ===",
-    "video_extensions": [
-        ".mp4",
-        ".avi",
-        ".mov",
-        ".mkv",
-        ".ts",
-        ".ts5"
-    ],
-    "smart_screenshots": {
-        "enabled": true,
-        "_comment_enabled": "Use intelligent scene detection (true) or fixed-interval screenshots (false)",
-        "detection_method": "hybrid",
-        "_comment_method": "Options: 'histogram' (fast), 'ssim' (precise), 'hybrid' (recommended)",
-        "sensitivity": 0.3,
-        "_comment_sensitivity": "0.1 = very sensitive (more screenshots), 0.5 = balanced, 0.9 = only major changes",
-        "min_interval": 5,
-        "_comment_min_interval": "Minimum seconds between screenshots (avoid capturing too frequently)",
-        "max_interval": 120,
-        "_comment_max_interval": "Maximum seconds between screenshots (force capture if content static too long)"
-    },
-    "frame_interval_seconds": 30,
-    "_comment_frame_interval": "Interval in seconds for FIXED mode (used when smart_screenshots.enabled = false)",
-    "max_workers": 6,
-    "_comment_max_workers": "Number of videos to process simultaneously (parallel processing)",
-    "hardware_acceleration": "auto",
-    "_comment_hardware_acceleration": "Options: 'auto' (detect), 'qsv' (Intel QuickSync), 'none' (CPU only)",
     
-    "_section_gpu": "=== GPU ACCELERATION (INTEL OPENVINO) ===",
-    "gpu_acceleration": {
-        "enabled": true,
-        "_comment_enabled": "Enable Intel GPU acceleration via OpenVINO (auto-fallback to CPU if unavailable)",
-        "use_openvino": true,
-        "_comment_openvino": "Use OpenVINO for Whisper/OCR acceleration on Intel hardware",
-        "preferred_device": "auto",
-        "_comment_device": "Options: 'auto' (detect best), 'GPU' (Intel GPU), 'CPU' (optimized CPU)",
-        "whisper_compute_type": "int8",
-        "_comment_compute": "Compute type: 'int8' (fastest), 'float16' (balanced), 'float32' (most accurate)"
-    },
-    
-    "_section_3": "=== OCR SETTINGS ===",
-    "ocr_enabled": false,
-    "_comment_ocr_enabled": "Set to false to disable OCR text extraction from screenshots",
-    "ocr_languages": [
-        "en"
-    ],
-    "_comment_ocr_languages": "Languages for OCR: 'en' (English), 'hi' (Hindi), 'mr' (Marathi). EasyOCR will detect text in all specified languages.",
-    "_section_4": "=== COMMAND DETECTION SETTINGS ===",
-    "command_detection": {
-        "enabled": true,
-        "_comment_enabled": "Set to false to disable command detection in OCR text",
-        "highlight_commands": true,
-        "_comment_highlight": "Highlight detected commands in bold Consolas font",
-        "generate_index": true,
-        "_comment_generate_index": "Add 'Command Reference' section at end of document",
-        "detect_urls": true,
-        "_comment_detect_urls": "Detect git clone URLs and other web addresses"
-    },
-    "_section_5": "=== DEDUPLICATION SETTINGS ===",
-    "deduplication": {
-        "enabled": true,
-        "_comment_enabled": "Set to false to include all segments (no duplicate skipping)",
-        "image_similarity_threshold": 0.95,
-        "_comment_image_threshold": "0.0-1.0: Higher = stricter (0.95 = skip if 95% similar)",
-        "ocr_similarity_threshold": 0.9,
-        "_comment_ocr_threshold": "0.0-1.0: Skip OCR text if 90% similar to previous"
-    },
-    "_section_6": "=== TRANSCRIPTION SETTINGS ===",
-    "transcription": {
-        "enabled": true,
-        "_comment_enabled": "Set to false to disable audio transcription completely",
-        "engine": "whisper",
-        "_comment_engine": "Options: 'whisper' (recommended, offline) or 'google' (requires internet)",
-        "whisper_model": "medium",
-        "_comment_whisper_model": "Models: 'tiny', 'base', 'small' (recommended for Hindi/Marathi), 'medium', 'large-v3' - Larger = better translation quality",
-        "task": "transcribe",
-        "_comment_task": "Options: 'transcribe' (keep original language) or 'translate' (convert to English) - DEFAULT: translate to avoid script issues",
-        "auto_detect_language": true,
-        "_comment_auto_detect": "Auto-detect audio language (Hindi/Marathi/English/etc.)",
-        "speaker_diarization": {
-            "enabled": true,
-            "_comment_enabled": "Enable speaker identification (Speaker 1, Speaker 2, etc.)",
-            "min_speakers": null,
-            "_comment_min_speakers": "Minimum number of speakers (null = auto-detect)",
-            "max_speakers": null,
-            "_comment_max_speakers": "Maximum number of speakers (null = auto-detect)"
+    "_section_2": "=== MODES CONFIGURATION ===",
+    "modes": {
+        "live_recording": {
+            "video_extensions": [".mp4", ".avi", ".mov", ".mkv", ".ts", ".ts5"],
+            "frame_interval_seconds": 60,
+            "max_workers": 1,
+            "hardware_acceleration": "auto",
+            "ocr_enabled": true,
+            "ocr_languages": ["en"],
+            "command_detection": {
+                "enabled": true,
+                "highlight_commands": true,
+                "generate_index": true,
+                "detect_urls": true
+            },
+            "deduplication": {
+                "enabled": true,
+                "image_similarity_threshold": 0.95,
+                "ocr_similarity_threshold": 0.90
+            },
+            "transcription": {
+                "enabled": true,
+                "engine": "whisper",
+                "whisper_model": "base",
+                "filter_filler_words": true
+            },
+            "selective_ocr": {
+                "enabled": true,
+                "detect_terminals": true,
+                "detect_code_blocks": true,
+                "min_region_confidence": 0.7,
+                "fallback_to_full_ocr": true
+            },
+            "smart_screenshots": {
+                "enabled": true,
+                "detection_method": "hybrid",
+                "sensitivity": 0.3,
+                "min_interval": 5,
+                "max_interval": 120
+            },
+            "document": {
+                "include_executive_summary": true,
+                "include_screenshots": true,
+                "include_ocr_section": true,
+                "include_transcription_section": true
+            }
         },
-        "filter_filler_words": true,
-        "_comment_filter_filler": "Remove um, uh, okay, etc. from transcription (works for English)"
-    },
-    "_section_7": "=== SELECTIVE OCR SETTINGS ===",
-    "selective_ocr": {
-        "enabled": true,
-        "_comment_enabled": "Use region detection for targeted OCR (terminal/code blocks)",
-        "detect_terminals": true,
-        "_comment_detect_terminals": "Detect terminal windows and command prompts",
-        "detect_code_blocks": true,
-        "_comment_detect_code_blocks": "Detect code editor regions",
-        "min_region_confidence": 0.7,
-        "_comment_confidence": "Minimum confidence (0.0-1.0) to accept detected region",
-        "fallback_to_full_ocr": true,
-        "_comment_fallback": "Use full-image OCR if no regions detected"
-    },
-    "_section_8": "=== SNAPSHOT MANAGEMENT SETTINGS ===",
-    "snapshot_management": {
-        "enabled": true,
-        "_comment_enabled": "Enable snapshot state tracking and comparison features",
-        "track_screen_state": true,
-        "_comment_track_state": "Store OCR text from previous frames for comparison",
-        "detect_screen_clearing": true,
-        "_comment_detect_clearing": "Detect when terminal/screen was cleared (>80% text reduction)",
-        "snapshot_comparison": true,
-        "_comment_comparison": "Generate diff showing added/removed content between snapshots",
-        "max_snapshot_history": 3,
-        "_comment_max_history": "Number of previous snapshots to retain in memory (1-10)",
-        "clearing_threshold": 0.8,
-        "_comment_clearing_threshold": "Threshold for detecting screen clearing (0.8 = 80% text reduction)",
-        "include_metadata": true,
-        "_comment_metadata": "Add snapshot state metadata to documentation output"
-    },
-    "_section_9": "=== DOCUMENT OUTPUT SETTINGS ===",
-    "document": {
-        "include_executive_summary": true,
-        "_comment_summary": "Add Duration/Segments/Commands/Words summary at top",
-        "include_screenshots": true,
-        "_comment_screenshots": "Embed screenshots in the document",
-        "include_ocr_section": true,
-        "_comment_ocr_section": "Add 'OCR Text' section for each segment",
-        "include_transcription_section": true,
-        "_comment_transcription": "Add 'Transcription' section for each segment"
+        "offline_processing": {
+            "video_extensions": [".mp4", ".avi", ".mov", ".mkv", ".ts", ".ts5"],
+            "frame_interval_seconds": 60,
+            "max_workers": 4,
+            "hardware_acceleration": "auto",
+            "ocr_enabled": true,
+            "ocr_languages": ["en"],
+            "command_detection": {
+                "enabled": true,
+                "highlight_commands": true,
+                "generate_index": true,
+                "detect_urls": true
+            },
+            "deduplication": {
+                "enabled": true,
+                "image_similarity_threshold": 0.95,
+                "ocr_similarity_threshold": 0.90
+            },
+            "transcription": {
+                "enabled": true,
+                "engine": "whisper",
+                "whisper_model": "base",
+                "filter_filler_words": true
+            },
+            "selective_ocr": {
+                "enabled": true,
+                "detect_terminals": true,
+                "detect_code_blocks": true,
+                "min_region_confidence": 0.7,
+                "fallback_to_full_ocr": true
+            },
+            "smart_screenshots": {
+                "enabled": true,
+                "detection_method": "hybrid",
+                "sensitivity": 0.3,
+                "min_interval": 5,
+                "max_interval": 120
+            },
+            "document": {
+                "include_executive_summary": true,
+                "include_screenshots": true,
+                "include_ocr_section": true,
+                "include_transcription_section": true
+            }
+        }
     }
 }

@@ -70,8 +70,17 @@ class LiveRecorder:
         self.screenshots_dir = None
         
         # Live transcription settings
-        self.transcription_enabled = self.config.get("live_transcription", {}).get("enabled", False)
-        self.transcription_mode = self.config.get("live_transcription", {}).get("mode", "buffered")
+        live_mode = self.config.get("modes", {}).get("live_recording", {})
+        transcription_config = live_mode.get("transcription", {})
+        
+        # Fallback to legacy
+        if not transcription_config:
+             transcription_config = self.config.get("live_transcription", {})
+             
+        self.transcription_enabled = transcription_config.get("enabled", False)
+        # Note: 'mode' (buffered/real-time) might still be in legacy or we need to migrate it. 
+        # Assuming we migrate 'mode' to transcription config too, or fallback to legacy 'live_transcription'
+        self.transcription_mode = transcription_config.get("mode", self.config.get("live_transcription", {}).get("mode", "buffered"))
         self.transcriber = None
         self.live_transcript = []
         
@@ -91,6 +100,34 @@ class LiveRecorder:
         self.logger.info(f"Configuration loaded: FPS={self.fps}, Sample Rate={self.sample_rate}, Monitor={self.monitor_index}")
         if self.transcription_enabled:
             self.logger.info(f"Live transcription: ENABLED (mode={self.transcription_mode})")
+
+    def update_config(self, new_config):
+        """Update configuration dynamically"""
+        self.config = new_config
+        
+        # Audio settings
+        self.sample_rate = self.config["modes"]["live_recording"]["audio_capture"]["sample_rate"]
+        self.channels = self.config["modes"]["live_recording"]["audio_capture"]["channels"]
+        
+        # Video settings
+        self.fps = self.config["modes"]["live_recording"]["screen_capture"]["fps"]
+        self.monitor_index = self.config["modes"]["live_recording"]["screen_capture"].get("monitor_index", 0)
+        self.capture_mode = self.config["modes"]["live_recording"]["screen_capture"].get("capture_mode", "fullscreen")
+        
+        # Smart screenshot settings
+        self.screenshot_interval = self.config["modes"]["live_recording"]["screenshot_interval_seconds"]
+        
+        # Live transcription settings
+        live_mode = self.config.get("modes", {}).get("live_recording", {})
+        transcription_config = live_mode.get("transcription", {})
+        if not transcription_config:
+             transcription_config = self.config.get("live_transcription", {})
+             
+        self.transcription_enabled = transcription_config.get("enabled", False)
+        self.transcription_mode = transcription_config.get("mode", self.config.get("live_transcription", {}).get("mode", "buffered"))
+        
+        self.logger.info("Configuration updated dynamically")
+
     
     def get_available_monitors(self):
         """Get list of available monitors"""
@@ -171,10 +208,20 @@ class LiveRecorder:
         if self.transcription_enabled:
             try:
                 from realtime_transcription import RealtimeTranscriber
-                model = self.config.get("live_transcription", {}).get("model", "base")
+                # Get settings from modes.live_recording
+                live_mode = self.config.get("modes", {}).get("live_recording", {})
+                transcription_config = live_mode.get("transcription", {})
+                
+                # Check legacy if not found
+                if not transcription_config:
+                    transcription_config = self.config.get("live_transcription", {})
+                    
+                model = transcription_config.get("whisper_model", transcription_config.get("model", "base"))
+                language = transcription_config.get("language", "en")
                 self.transcriber = RealtimeTranscriber(
                     mode=self.transcription_mode,
                     model=model,
+                    language=language,
                     chunk_duration=self.config.get("live_transcription", {}).get("chunk_duration_seconds", 10),
                     buffer_delay=self.config.get("live_transcription", {}).get("buffer_delay_seconds", 30)
                 )
@@ -419,13 +466,17 @@ class LiveRecorder:
         """Combine audio and video using ffmpeg"""
         try:
             import subprocess
+            import imageio_ffmpeg
+            
+            # Get FFmpeg binary from python package (portable)
+            ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
             
             video_file = self.current_recording["video"]
             audio_file = self.current_recording["audio"]
             output_file = self.current_recording["combined"]
             
             cmd = [
-                'ffmpeg',
+                ffmpeg_exe,
                 '-i', video_file,
                 '-i', audio_file,
                 '-c:v', 'copy',

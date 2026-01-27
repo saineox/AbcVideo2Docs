@@ -19,12 +19,32 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 
 try:
     import speech_recognition as sr
+except ImportError:
+    sr = None
+
+try:
     import imageio_ffmpeg
-except ImportError as e:
-    pass
+    IMAGEIO_FFMPEG_AVAILABLE = True
+except ImportError:
+    IMAGEIO_FFMPEG_AVAILABLE = False
 
 def get_ffmpeg_exe():
-    return imageio_ffmpeg.get_ffmpeg_exe()
+    """Get ffmpeg executable path with fallbacks."""
+    # Try imageio_ffmpeg first
+    if IMAGEIO_FFMPEG_AVAILABLE:
+        try:
+            return imageio_ffmpeg.get_ffmpeg_exe()
+        except:
+            pass
+    
+    # Fallback to system ffmpeg
+    import shutil
+    ffmpeg_path = shutil.which('ffmpeg')
+    if ffmpeg_path:
+        return ffmpeg_path
+    
+    # Last resort - assume it's in PATH
+    return 'ffmpeg'
 
 def process_single_video_wrapper(config, video_path):
     # Logging setup for worker
@@ -48,6 +68,11 @@ class VideoDocumenter:
         self.output_dir = config.get("output_directory", "outputs")
         self.interval = config.get("frame_interval_seconds", 60)
         self.hw_accel = config.get("hardware_acceleration", "none")
+        
+        # Output format support (docx, pdf, html, markdown, json)
+        processing_config = config.get("processing", {})
+        self.output_format = processing_config.get("output_format", "docx").lower()
+        self.include_screenshots = processing_config.get("include_screenshots", True)
         self.ffmpeg_exe = get_ffmpeg_exe()
         
         # Initialize smart screenshot detection
@@ -124,6 +149,7 @@ class VideoDocumenter:
         self.transcription_enabled = trans_config.get("enabled", True)
         self.transcription_engine = trans_config.get("engine", "whisper")
         self.transcription_task = trans_config.get("task", "transcribe")
+        self.transcription_language = trans_config.get("language", None)
         whisper_model = trans_config.get("whisper_model", "base")
         
         # Speaker diarization settings
@@ -133,6 +159,11 @@ class VideoDocumenter:
         if self.transcription_enabled:
             self.transcriber = get_transcriber(self.transcription_engine, whisper_model, enable_diarization)
             self.use_whisper = self.transcription_engine == "whisper" and is_whisper_available()
+            
+            # DEBUG
+            self.logger.info(f"DEBUG INIT: Engine='{self.transcription_engine}', UseWhisper={self.use_whisper}")
+            print(f"DEBUG INIT: Engine='{self.transcription_engine}', UseWhisper={self.use_whisper}")
+
         else:
             self.transcriber = None
             self.use_whisper = False
@@ -156,7 +187,8 @@ class VideoDocumenter:
     def run_ffmpeg(self, args):
         cmd = [self.ffmpeg_exe]
         if self.hw_accel == "auto" or self.hw_accel == "qsv":
-            # Try to add simple hwaccel arg if supported. 
+            # Try to add simple hwaccel arg if supported
+            cmd.extend(["-hwaccel", "auto"])
         
         # Normalize all file paths in args to use proper Windows backslashes
         normalized_args = []
@@ -249,7 +281,13 @@ class VideoDocumenter:
             # Fallback to moviepy
             try:
                 self.logger.info("Trying moviepy for duration detection...")
-                from moviepy.editor import VideoFileClip
+                try:
+                    # MoviePy 1.x
+                    from moviepy.editor import VideoFileClip
+                except ImportError:
+                    # MoviePy 2.x
+                    from moviepy import VideoFileClip
+                
                 with VideoFileClip(video_path) as clip:
                     duration = int(clip.duration)
                     self.logger.info(f"Video duration (moviepy): {duration}s")
@@ -266,6 +304,201 @@ class VideoDocumenter:
         images = sorted(glob.glob(pattern))
         self.logger.info(f"Found {len(images)} extracted images")
         return images
+    
+    def convert_to_pdf(self, docx_path, pdf_path):
+        """Convert DOCX to PDF using multiple methods."""
+        self.logger.info(f"Attempting PDF conversion: {docx_path} -> {pdf_path}")
+        
+        # Method 1: Try docx2pdf (requires MS Word)
+        try:
+            from docx2pdf import convert
+            self.logger.info("Trying docx2pdf...")
+            convert(docx_path, pdf_path)
+            if os.path.exists(pdf_path):
+                self.logger.info(f"✓ Converted to PDF using docx2pdf: {pdf_path}")
+                return True
+        except ImportError:
+            self.logger.warning("docx2pdf not installed")
+        except Exception as e:
+            self.logger.warning(f"docx2pdf failed: {e}")
+        
+        # Method 2: Try win32com (Windows with MS Word)
+        try:
+            import win32com.client
+            self.logger.info("Trying win32com (MS Word)...")
+            word = win32com.client.Dispatch('Word.Application')
+            word.Visible = False
+            doc = word.Documents.Open(os.path.abspath(docx_path))
+            doc.SaveAs(os.path.abspath(pdf_path), FileFormat=17)  # 17 = PDF
+            doc.Close()
+            word.Quit()
+            if os.path.exists(pdf_path):
+                self.logger.info(f"✓ Converted to PDF using MS Word: {pdf_path}")
+                return True
+        except ImportError:
+            self.logger.warning("win32com not available")
+        except Exception as e:
+            self.logger.warning(f"win32com failed: {e}")
+        
+        # Method 3: Try LibreOffice
+        try:
+            import subprocess
+            self.logger.info("Trying LibreOffice...")
+            output_dir = os.path.dirname(pdf_path)
+            result = subprocess.run([
+                'soffice', '--headless', '--convert-to', 'pdf',
+                '--outdir', output_dir, docx_path
+            ], capture_output=True, text=True, timeout=120)
+            if result.returncode == 0 and os.path.exists(pdf_path):
+                self.logger.info(f"✓ Converted to PDF using LibreOffice: {pdf_path}")
+                return True
+        except Exception as e:
+            self.logger.warning(f"LibreOffice failed: {e}")
+        
+        self.logger.error("❌ PDF conversion failed - no converter available.")
+        self.logger.error("   Install Microsoft Word, docx2pdf, or LibreOffice")
+        return False
+    
+    def convert_to_html(self, docx_path, html_path):
+        """Convert DOCX to HTML."""
+        try:
+            from docx import Document
+            doc = Document(docx_path)
+            
+            html_content = ['<!DOCTYPE html>', '<html>', '<head>',
+                '<meta charset="UTF-8">',
+                '<title>Video Documentation</title>',
+                '<style>',
+                'body { font-family: Arial, sans-serif; max-width: 900px; margin: 0 auto; padding: 20px; }',
+                'h1 { color: #333; border-bottom: 2px solid #4a90a4; }',
+                'h2 { color: #4a90a4; }',
+                'img { max-width: 100%; border: 1px solid #ddd; margin: 10px 0; }',
+                'p { line-height: 1.6; }',
+                '.command { background: #1e1e1e; color: #d4d4d4; padding: 10px; font-family: Consolas, monospace; border-radius: 5px; }',
+                '</style>',
+                '</head>', '<body>']
+            
+            for para in doc.paragraphs:
+                text = para.text.strip()
+                if not text:
+                    continue
+                if para.style.name.startswith('Heading'):
+                    level = para.style.name[-1] if para.style.name[-1].isdigit() else '2'
+                    html_content.append(f'<h{level}>{text}</h{level}>')
+                elif text.startswith('$') or text.startswith('#'):
+                    html_content.append(f'<pre class="command">{text}</pre>')
+                else:
+                    html_content.append(f'<p>{text}</p>')
+            
+            html_content.extend(['</body>', '</html>'])
+            
+            with open(html_path, 'w', encoding='utf-8') as f:
+                f.write('\n'.join(html_content))
+            
+            self.logger.info(f"Converted to HTML: {html_path}")
+            return True
+        except Exception as e:
+            self.logger.error(f"HTML conversion error: {e}")
+            return False
+    
+    def convert_to_markdown(self, docx_path, md_path):
+        """Convert DOCX to Markdown."""
+        try:
+            from docx import Document
+            doc = Document(docx_path)
+            
+            md_content = []
+            for para in doc.paragraphs:
+                text = para.text.strip()
+                if not text:
+                    md_content.append('')
+                    continue
+                    
+                if para.style.name.startswith('Heading'):
+                    level = int(para.style.name[-1]) if para.style.name[-1].isdigit() else 2
+                    md_content.append('#' * level + ' ' + text)
+                elif text.startswith('$') or text.startswith('#'):
+                    md_content.append(f'```bash\n{text}\n```')
+                else:
+                    md_content.append(text)
+            
+            with open(md_path, 'w', encoding='utf-8') as f:
+                f.write('\n\n'.join(md_content))
+            
+            self.logger.info(f"Converted to Markdown: {md_path}")
+            return True
+        except Exception as e:
+            self.logger.error(f"Markdown conversion error: {e}")
+            return False
+    
+    def convert_to_json(self, docx_path, json_path, segments=None, metadata=None):
+        """Convert document content to JSON format."""
+        try:
+            import json
+            from docx import Document
+            doc = Document(docx_path)
+            
+            content = {
+                "metadata": metadata or {},
+                "sections": [],
+                "segments": segments or []
+            }
+            
+            current_section = None
+            for para in doc.paragraphs:
+                text = para.text.strip()
+                if not text:
+                    continue
+                    
+                if para.style.name.startswith('Heading'):
+                    if current_section:
+                        content["sections"].append(current_section)
+                    current_section = {"title": text, "content": [], "type": "section"}
+                elif current_section:
+                    if text.startswith('$') or text.startswith('#'):
+                        current_section["content"].append({"type": "command", "text": text})
+                    else:
+                        current_section["content"].append({"type": "text", "text": text})
+            
+            if current_section:
+                content["sections"].append(current_section)
+            
+            with open(json_path, 'w', encoding='utf-8') as f:
+                json.dump(content, f, indent=2, ensure_ascii=False)
+            
+            self.logger.info(f"Converted to JSON: {json_path}")
+            return True
+        except Exception as e:
+            self.logger.error(f"JSON conversion error: {e}")
+            return False
+    
+    def convert_output(self, docx_path, output_format, segments=None, metadata=None):
+        """Convert DOCX to requested output format."""
+        if output_format == "docx":
+            return docx_path
+        
+        base_path = os.path.splitext(docx_path)[0]
+        
+        if output_format == "pdf":
+            output_path = base_path + ".pdf"
+            if self.convert_to_pdf(docx_path, output_path):
+                return output_path
+        elif output_format == "html":
+            output_path = base_path + ".html"
+            if self.convert_to_html(docx_path, output_path):
+                return output_path
+        elif output_format == "markdown" or output_format == "md":
+            output_path = base_path + ".md"
+            if self.convert_to_markdown(docx_path, output_path):
+                return output_path
+        elif output_format == "json":
+            output_path = base_path + ".json"
+            if self.convert_to_json(docx_path, output_path, segments, metadata):
+                return output_path
+        
+        # Fallback to DOCX if conversion fails
+        self.logger.warning(f"Conversion to {output_format} failed, using DOCX")
+        return docx_path
     
     def process_video_optimized(self, video_path, progress=None):
         rel_path = os.path.relpath(video_path, self.input_dir)
@@ -288,6 +521,15 @@ class VideoDocumenter:
             # 1. EXTRACT IMAGES
             screenshot_timestamps = []  # Store actual timestamps for document generation
             
+            # Optimization: Check if we need images at all
+            skip_image_extraction = not self.include_screenshots and not self.ocr_enabled
+            if skip_image_extraction:
+                self.logger.info("Optimization: Skipping image extraction (Screenshots=Off, OCR=Off)")
+                # If skipping extraction, disable smart detection to save time
+                if self.smart_screenshots_enabled:
+                    self.logger.info("Optimization: Disabling smart detection")
+                    self.smart_screenshots_enabled = False
+            
             if self.smart_screenshots_enabled and self.scene_detector:
                 # Smart mode: Detect scene changes first
                 self.logger.info("Analyzing video for scene changes...")
@@ -298,7 +540,11 @@ class VideoDocumenter:
                 if timestamps:
                     if progress:
                         progress.complete_stage("scene_detection", f"{len(timestamps)} scenes detected")
-                    self.extract_images_at_timestamps(video_path, images_dir, timestamps)
+                    
+                    # Extract only if needed
+                    if not skip_image_extraction:
+                        self.extract_images_at_timestamps(video_path, images_dir, timestamps)
+                    
                     screenshot_timestamps = timestamps  # Save for document generation
                     if progress:
                         progress.complete_stage("screenshot", f"{len(timestamps)} screenshots extracted")
@@ -307,18 +553,30 @@ class VideoDocumenter:
                     self.logger.warning("Scene detection failed, using fixed interval")
                     if progress:
                         progress.error_stage("scene_detection", "Fallback to fixed interval")
-                    self.extract_images_ffmpeg(video_path, images_dir, self.interval)
+                    
+                    # Get duration for fixed interval
+                    duration = self._get_video_duration(video_path) or 300
+                    
+                    if not skip_image_extraction:
+                        self.extract_images_ffmpeg(video_path, images_dir, self.interval)
+                    
                     # Generate fixed timestamps
-                    screenshot_timestamps = list(range(0, duration or 300, self.interval))
+                    screenshot_timestamps = list(range(0, duration, self.interval))
                     if progress:
                         progress.complete_stage("screenshot", f"{len(screenshot_timestamps)} screenshots")
             else:
                 # Fixed interval mode
                 if progress:
                     progress.update_stage("screenshot", "Extracting frames...")
-                self.extract_images_ffmpeg(video_path, images_dir, self.interval)
+                
+                # Get duration for fixed interval
+                duration = self._get_video_duration(video_path) or 300
+                
+                if not skip_image_extraction:
+                    self.extract_images_ffmpeg(video_path, images_dir, self.interval)
+                
                 # Generate fixed timestamps
-                screenshot_timestamps = list(range(0, duration or 300, self.interval))
+                screenshot_timestamps = list(range(0, duration, self.interval))
                 if progress:
                     progress.complete_stage("screenshot", f"{len(screenshot_timestamps)} screenshots")
             
@@ -331,7 +589,7 @@ class VideoDocumenter:
                 self.logger.info(f"Transcribing with Whisper ({self.transcription_task} mode)...")
                 if progress:
                     progress.update_stage("transcription", "Processing audio with Whisper...")
-                whisper_segments = self.transcriber.transcribe_video(video_path, language=None, task=self.transcription_task)
+                whisper_segments = self.transcriber.transcribe_video(video_path, language=self.transcription_language, task=self.transcription_task)
                 self.logger.info(f"Transcription returned {len(whisper_segments)} segments")
                 if progress:
                     progress.complete_stage("transcription", f"{len(whisper_segments)} segments")
@@ -396,15 +654,16 @@ class VideoDocumenter:
                 # Section header
                 doc.add_heading(f"Segment {idx}: {time_range}", level=2)
                 
-                # Screenshot
-                doc.add_heading("Screenshot", level=3)
-                if os.path.exists(img_path):
-                    try:
-                        doc.add_picture(img_path, width=Inches(6))
-                    except:
-                        doc.add_paragraph("[Image Error]")
-                else:
-                    doc.add_paragraph("[Image Missing]")
+                # Screenshot (conditional based on include_screenshots setting)
+                if self.include_screenshots:
+                    doc.add_heading("Screenshot", level=3)
+                    if os.path.exists(img_path):
+                        try:
+                            doc.add_picture(img_path, width=Inches(6))
+                        except:
+                            doc.add_paragraph("[Image Error]")
+                    else:
+                        doc.add_paragraph("[Image Missing]")
                 
                 # OCR Text - Use Selective OCR if enabled
                 ocr_result = None
@@ -684,10 +943,30 @@ class VideoDocumenter:
                 progress.update_stage("document", "Saving document...")
             
             doc.save(docx_path)
-            self.logger.info(f"Saved: {docx_path}")
+            self.logger.info(f"Saved DOCX: {docx_path}")
+            
+            # Convert to requested output format if not DOCX
+            final_output_path = docx_path
+            if self.output_format != "docx":
+                self.logger.info(f"Converting to {self.output_format} format...")
+                metadata = {
+                    "video_file": os.path.basename(video_path),
+                    "duration": duration,
+                    "segments": total_segments,
+                    "words": total_words,
+                    "commands": total_commands
+                }
+                final_output_path = self.convert_output(
+                    docx_path, 
+                    self.output_format, 
+                    segments=whisper_segments if self.use_whisper else None,
+                    metadata=metadata
+                )
+                if final_output_path != docx_path:
+                    self.logger.info(f"Converted to: {final_output_path}")
             
             if progress:
-                progress.complete_stage("document", f"Saved to {os.path.basename(docx_path)}")
+                progress.complete_stage("document", f"Saved to {os.path.basename(final_output_path)}")
                 progress.complete_video(success=True, output_file=docx_path)
 
         except Exception as e:

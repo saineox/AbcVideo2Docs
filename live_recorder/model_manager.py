@@ -23,8 +23,9 @@ class WhisperModelManager:
     
     def __init__(self):
         """Initialize model manager"""
-        # Hugging Face cache directory
-        self.cache_dir = Path.home() / ".cache" / "huggingface" / "hub"
+        # Local models directory (portable)
+        self.cache_dir = Path(__file__).parent.parent / "models"
+        self.cache_dir.mkdir(exist_ok=True)
         
     def get_downloaded_models(self):
         """Get list of already downloaded models"""
@@ -38,17 +39,39 @@ class WhisperModelManager:
     
     def is_model_downloaded(self, model_name):
         """Check if a specific model is downloaded"""
-        model_repo = f"Systran/faster-whisper-{model_name}"
+        # Check 1: Simplified path (direct folder in local models)
+        simple_path = self.cache_dir / model_name
+        if simple_path.exists() and any(simple_path.iterdir()):
+            return True
+            
+        # Check 2: HuggingFace style path (scan local directory)
+        model_repo_part = f"faster-whisper-{model_name}"
         
-        # Check if model exists in cache
-        if not self.cache_dir.exists():
-            return False
-        
-        # Look for the model in cache
-        for folder in self.cache_dir.iterdir():
-            if folder.is_dir() and model_repo.replace("/", "--") in folder.name:
-                return True
-        
+        if self.cache_dir.exists():
+            for folder in self.cache_dir.iterdir():
+                if folder.is_dir() and model_repo_part in folder.name:
+                    try:
+                        if any(folder.iterdir()):
+                            return True
+                    except:
+                        pass
+
+        # Check 3: Global Hugging Face Cache (e.g. ~/.cache/huggingface/hub/models--Systran--faster-whisper-base)
+        # This supports existing users who already have models downloaded globally
+        try:
+            global_cache = Path.home() / ".cache" / "huggingface" / "hub"
+            if global_cache.exists():
+                expected_folder = f"models--Systran--faster-whisper-{model_name}"
+                global_path = global_cache / expected_folder
+                
+                # Check direct match first
+                if global_path.exists() and any(global_path.iterdir()):
+                   return True
+                   
+                # Also rely on HF's snapshot structure if needed, but usually the top folder exists
+        except:
+            pass
+
         return False
     
     def download_model(self, model_name, progress_callback=None):
@@ -71,6 +94,7 @@ class WhisperModelManager:
             # Download with progress
             snapshot_download(
                 repo_id=model_repo,
+                local_dir=self.cache_dir / model_name,
                 local_dir_use_symlinks=False
             )
             
